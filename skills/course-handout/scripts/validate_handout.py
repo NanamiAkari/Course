@@ -9,6 +9,14 @@ import sys
 from pathlib import Path
 
 
+FENCED_CODE = re.compile(r"(?ms)^[ \t]*```[^\n]*\n.*?^[ \t]*```[ \t]*$")
+
+
+def strip_code_blocks_and_spans(text: str) -> str:
+    """Remove fenced code blocks and inline code spans before citation checks."""
+    return re.sub(r"`[^`]*`", "", FENCED_CODE.sub("", text))
+
+
 def validate_md(path: Path) -> list[str]:
     errors: list[str] = []
     text = path.read_text(encoding="utf-8")
@@ -24,7 +32,7 @@ def validate_md(path: Path) -> list[str]:
         if not (path.parent / value).exists(): errors.append(f"missing local link or image: {value}")
     if len(re.findall(r"^#{1,6}\s+", text, flags=re.M)) < 3: errors.append("outline is too short for a lesson handout")
     errors += table_title_errors(lines)
-    errors += citation_errors(re.sub(r"`[^`]*`", "", text))
+    errors += citation_errors(strip_code_blocks_and_spans(text))
     return errors
 
 

@@ -66,6 +66,14 @@ TABLE_SIZE, TABLE_LINE = 10.5, 15.5
 META_SIZE = 8.5  # header and footer
 QUOTE_INDENT = 0.25  # inches
 
+# Code blocks: one size below body text, tight leading, a light panel behind the
+# lines. The panel and the left rule are the only decoration a code block gets.
+CODE_SIZE, CODE_LINE = 9.5, 12.5
+CODE_FILL = "F4F6F8"
+CODE_RULE = "C9D3D9"
+CODE_INDENT = 0.22  # inches
+CODE_FONT = "Noto Sans Mono CJK SC"
+
 TABLE_HEADER_FILL = "E9EFF3"
 TABLE_BORDER = "D9D9D9"
 TABLE_PAD_V, TABLE_PAD_H = 4.25, 5.25  # points
@@ -91,6 +99,8 @@ class Block:
     path: str = ""
     alt: str = ""
     width_pct: int = 0  # 0 = full text width; set by ``![alt](path){width=55%}``
+    brk: bool = False
+    lines: list[str] = field(default_factory=list)
 
 
 _MD_ONLY_OPEN = re.compile(r"^\s*<!--\s*md-only\s*-->\s*$", re.IGNORECASE)
@@ -146,6 +156,23 @@ def strip_citations(line: str) -> str:
     return "".join(p if p.startswith("`") else _CITE_INLINE.sub("", p) for p in parts)
 
 
+def strip_citations_document(lines: list[str]) -> list[str]:
+    """Strip citations line by line, skipping fenced code blocks.
+
+    A code block is literal text: `sys.argv[1]` or `{.items[0].name}` is a
+    subscript, not a citation marker, so the fence must protect it.
+    """
+    out: list[str] = []
+    in_code = False
+    for line in lines:
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            out.append(line)
+            continue
+        out.append(line if in_code else strip_citations(line))
+    return out
+
+
 def split_table_row(line: str) -> list[str]:
     line = line.strip().strip("|")
     return [cell.strip() for cell in line.split("|")]
@@ -159,7 +186,7 @@ def is_table_separator(line: str) -> bool:
 def parse_markdown(source: Path) -> tuple[dict[str, str], list[Block]]:
     lines = source.read_text(encoding="utf-8").splitlines()
     meta, lines = parse_frontmatter(lines)
-    lines = [strip_citations(x) for x in strip_md_only(lines)]
+    lines = strip_citations_document(strip_md_only(lines))
     blocks: list[Block] = []
     paragraph: list[str] = []
 
@@ -180,6 +207,18 @@ def parse_markdown(source: Path) -> tuple[dict[str, str], list[Block]]:
             continue
         if stripped.lower() in {"<!-- pagebreak -->", "\\pagebreak", "[pagebreak]"}:
             flush(); blocks.append(Block("pagebreak")); i += 1; continue
+        if stripped.startswith("```"):
+            flush()
+            i += 1
+            code: list[str] = []
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                code.append(lines[i].rstrip())
+                i += 1
+            i += 1
+            while code and not code[-1].strip():
+                code.pop()
+            blocks.append(Block("code", lines=code))
+            continue
         m = re.match(r"^(#{1,6})\s+(.+?)\s*$", stripped)
         if m:
             flush(); blocks.append(Block("heading", text=m.group(2), level=len(m.group(1)))); i += 1; continue
@@ -209,8 +248,15 @@ def parse_markdown(source: Path) -> tuple[dict[str, str], list[Block]]:
         paragraph.append(line)
         i += 1
     flush()
-    attach_table_titles(blocks)
-    return meta, blocks
+    merged: list[Block] = []
+    for index, block in enumerate(blocks):
+        if (block.kind == "pagebreak" and index + 1 < len(blocks)
+                and blocks[index + 1].kind == "heading"):
+            blocks[index + 1].brk = True
+            continue
+        merged.append(block)
+    attach_table_titles(merged)
+    return meta, merged
 
 
 # A table title sits on the line just before its table and starts with 表 + number,
@@ -330,7 +376,8 @@ def add_text_runs(paragraph: Any, text: str, font: str, size: float, color: str 
 
 
 def format_paragraph(paragraph: Any, before: float = 0.0, after: float = BODY_AFTER,
-                     line: float = BODY_LINE, align: Any = None, keep_next: bool = False) -> None:
+                     line: float = BODY_LINE, align: Any = None, keep_next: bool = False,
+                     keep_lines: bool = False) -> None:
     from docx.shared import Pt
     pf = paragraph.paragraph_format
     pf.space_before = Pt(before)
@@ -340,6 +387,10 @@ def format_paragraph(paragraph: Any, before: float = 0.0, after: float = BODY_AF
         paragraph.alignment = align
     if keep_next:
         pf.keep_with_next = True
+    if keep_lines:
+        # Keep a caption on one page: a figure on one page and its caption's
+        # second line on the next reads as a missing figure.
+        pf.keep_together = True
 
 
 def _page_field(paragraph: Any, font: str) -> None:
@@ -428,6 +479,27 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
     set_style("Heading 2", head_font, H2_SIZE, True, H2_BEFORE, H2_AFTER, H2_LINE)
     set_style("Heading 3", head_font, H3_SIZE, True, H3_BEFORE, H3_AFTER, H3_LINE)
     set_style("Caption", body_font, CAPTION_SIZE, False, 0.0, BODY_AFTER, CAPTION_LINE)
+    if any(b.kind == "code" for b in blocks):
+        try:
+            code_style = styles["Handout Code"]
+        except KeyError:
+            code_style = styles.add_style("Handout Code", 1)
+        code_style.font.name = CODE_FONT
+        code_style.font.size = Pt(CODE_SIZE)
+        code_style.font.color.rgb = RGBColor.from_string(TEXT_COLOR)
+        _crpr = code_style.element.find(qn("w:rPr"))
+        if _crpr is None:
+            _crpr = OxmlElement("w:rPr"); code_style.element.append(_crpr)
+        _crf = _crpr.find(qn("w:rFonts"))
+        if _crf is None:
+            _crf = OxmlElement("w:rFonts"); _crpr.insert(0, _crf)
+        for _attr in ("ascii", "hAnsi", "cs"):
+            _crf.set(qn("w:" + _attr), CODE_FONT)
+        _crf.set(qn("w:eastAsia"), body_font)
+        _cpf = code_style.paragraph_format
+        _cpf.space_before = Pt(0); _cpf.space_after = Pt(0)
+        _cpf.line_spacing = Pt(CODE_LINE)
+        _cpf.left_indent = Inches(CODE_INDENT)
     styles["Subtitle"].font.italic = False
 
     title = doc.add_paragraph(style="Title")
@@ -459,6 +531,8 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
             font, size, line, before, after = heading[level]
             p = doc.add_paragraph(style=f"Heading {level}")
             format_paragraph(p, before, after, line, keep_next=True)
+            if b.brk:
+                p.paragraph_format.page_break_before = True
             style_run(p.add_run(inline_text(b.text)), font, size, True, TEXT_COLOR)
         elif b.kind == "paragraph":
             p = doc.add_paragraph()
@@ -495,12 +569,36 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
                 p.add_run().add_picture(str(image_path), width=width)
                 if b.alt:
                     cap = doc.add_paragraph(style="Caption")
-                    format_paragraph(cap, FIGURE_NOTE_BEFORE, CAPTION_AFTER, CAPTION_LINE, WD_ALIGN_PARAGRAPH.CENTER)
+                    format_paragraph(cap, FIGURE_NOTE_BEFORE, CAPTION_AFTER, CAPTION_LINE,
+                                     WD_ALIGN_PARAGRAPH.CENTER, keep_lines=True)
                     style_run(cap.add_run(b.alt), body_font, CAPTION_SIZE, None, TEXT_COLOR)
             else:
                 p = doc.add_paragraph()
                 format_paragraph(p)
                 style_run(p.add_run(f"[图片缺失：{b.path}]"), body_font, BODY_SIZE, None, TEXT_COLOR)
+        elif b.kind == "code":
+            code_font = CODE_FONT
+            for line_index, line in enumerate(b.lines):
+                cp = doc.add_paragraph(style="Handout Code")
+                cp.paragraph_format.space_before = Pt(6 if line_index == 0 else 0)
+                cp.paragraph_format.space_after = Pt(6 if line_index == len(b.lines) - 1 else 0)
+                cp.paragraph_format.left_indent = Inches(CODE_INDENT)
+                cp.paragraph_format.line_spacing = Pt(CODE_LINE)
+                _cpr = cp._p.get_or_add_pPr()
+                _shd = OxmlElement("w:shd")
+                _shd.set(qn("w:val"), "clear"); _shd.set(qn("w:color"), "auto")
+                _shd.set(qn("w:fill"), CODE_FILL)
+                _cpr.append(_shd)
+                _bdr = OxmlElement("w:pBdr")
+                _left = OxmlElement("w:left")
+                _left.set(qn("w:val"), "single"); _left.set(qn("w:sz"), "12")
+                _left.set(qn("w:space"), "4"); _left.set(qn("w:color"), CODE_RULE)
+                _bdr.append(_left)
+                _cpr.append(_bdr)
+                _run = cp.add_run(line if line else " ")
+                _rfonts(_run, code_font)
+                _run.font.size = Pt(CODE_SIZE)
+                _run.font.color.rgb = RGBColor.from_string(TEXT_COLOR)
         elif b.kind == "tabletitle":
             p = doc.add_paragraph()
             format_paragraph(p, TABLE_TITLE_BEFORE, TABLE_TITLE_AFTER, TABLE_TITLE_LINE,
@@ -650,6 +748,36 @@ def _otf_to_ttf(src: Path, dst: Path, text: str) -> None:
     font.save(str(dst))
 
 
+def _extract_mono_cjk() -> Path | None:
+    """Extract the Simplified Chinese Mono face from the system Noto CJK collection.
+
+    Code blocks mix Latin commands with Chinese comments, so the code face has to
+    cover CJK as well. The collection is a TTC; ReportLab wants a single face.
+    """
+    candidates = [
+        Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
+        Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
+    ]
+    for source in candidates:
+        if not source.exists():
+            continue
+        _FONT_CACHE.mkdir(parents=True, exist_ok=True)
+        target = _FONT_CACHE / f"{source.stem}-MonoSC.otf"
+        if target.exists() and target.stat().st_size:
+            return target
+        try:
+            from fontTools.ttLib import TTCollection
+            collection = TTCollection(str(source), lazy=True)
+            for face in collection.fonts:
+                if face["name"].getDebugName(1) == "Noto Sans Mono CJK SC":
+                    face.save(str(target))
+                    return target
+        except Exception as exc:
+            print(f"warning: could not extract mono CJK face: {exc}", file=sys.stderr)
+            return None
+    return None
+
+
 def prepare_pdf_font(path: Path, text: str) -> Path | None:
     """Return a ReportLab-compatible font file, converting and caching as needed."""
     if not path.exists():
@@ -705,10 +833,24 @@ def build_pdf(source: Path, out: Path, meta: dict[str, str], blocks: list[Block]
                            meta.get("course", DEFAULT_COURSE), DEFAULT_COURSE, "课程讲义", "  /  ", "0123456789 ·"])
     for b in blocks:
         text_sample += b.text + "".join(b.items) + "".join(b.headers) + "".join("".join(r) for r in b.rows) + b.alt
+        text_sample += "".join(b.lines)
 
     serif = prepare_pdf_font(ASSETS / "NotoSerifCJKsc-Regular.otf", text_sample)
     sans = prepare_pdf_font(ASSETS / "NotoSansCJKsc-Regular.otf", text_sample)
     sans_bold = prepare_pdf_font(ASSETS / "NotoSansCJKsc-Bold.otf", text_sample)
+    mono_source = _extract_mono_cjk()
+    mono = prepare_pdf_font(mono_source, text_sample) if mono_source else None
+
+    def register_file(name: str, path: Path | None) -> str | None:
+        """Register an already-prepared font file (used for the mono face)."""
+        if path is None or not Path(path).exists():
+            return None
+        try:
+            pdfmetrics.registerFont(TTFont(name, str(path)))
+            return name
+        except Exception as exc:
+            print(f"warning: PDF font {name} unavailable: {exc}", file=sys.stderr)
+            return None
 
     def register(name: str, path: Path | None) -> str | None:
         if path is None:
@@ -723,6 +865,7 @@ def build_pdf(source: Path, out: Path, meta: dict[str, str], blocks: list[Block]
     family_serif = register("HandoutSerif", serif) or "Times-Roman"
     family_sans = register("HandoutSans", sans) or "Helvetica"
     family_bold = register("HandoutSansBold", sans_bold) or family_sans
+    family_mono = register_file("HandoutMono", mono) or family_sans
     if family_serif == "Times-Roman" and any(re.search(r"[\u3400-\u9fff]", text_sample) for _ in [0]):
         print("warning: no CJK PDF font found; PDF glyphs may be incomplete", file=sys.stderr)
     for family, bold_family in ((family_serif, family_bold), (family_sans, family_bold)):
@@ -754,6 +897,10 @@ def build_pdf(source: Path, out: Path, meta: dict[str, str], blocks: list[Block]
     cell_head = ParagraphStyle("HandoutCellHead", parent=cell_body, fontName=family_sans)
     cell_center = ParagraphStyle("HandoutCellCenter", parent=cell_body, alignment=TA_CENTER)
     cell_head_center = ParagraphStyle("HandoutCellHeadCenter", parent=cell_head, alignment=TA_CENTER)
+    code_style = ParagraphStyle("HandoutCode", parent=body, fontName=family_mono, fontSize=CODE_SIZE,
+                                leading=CODE_LINE, spaceBefore=0, spaceAfter=0,
+                                leftIndent=CODE_INDENT * 72, backColor=colors.HexColor("#" + CODE_FILL),
+                                borderPadding=(4, 4, 2, 6))
     quote_style = ParagraphStyle("HandoutQuote", parent=body, leftIndent=QUOTE_INDENT * 72)
     bullet = ParagraphStyle("HandoutBullet", parent=body, leftIndent=QUOTE_INDENT * 72, bulletIndent=QUOTE_INDENT * 72 - 13)
 
@@ -767,6 +914,8 @@ def build_pdf(source: Path, out: Path, meta: dict[str, str], blocks: list[Block]
             continue
         if b.kind == "heading":
             style = {1: h1, 2: h2}.get(min(max(b.level, 1), 3), h3)
+            if b.brk:
+                story.append(PageBreak())
             story.append(Paragraph(html.escape(inline_text(b.text)), style))
         elif b.kind == "paragraph":
             story.append(Paragraph(pdf_markup(b.text).replace("  ", "&nbsp;&nbsp;"), body))
@@ -795,6 +944,12 @@ def build_pdf(source: Path, out: Path, meta: dict[str, str], blocks: list[Block]
                     story.append(Paragraph(html.escape(b.alt), caption))
                 else:
                     story.append(Spacer(1, CAPTION_AFTER))
+        elif b.kind == "code":
+            for line_index, line in enumerate(b.lines):
+                code_p = ParagraphStyle("HandoutCodeLine", parent=code_style,
+                                        spaceBefore=6 if line_index == 0 else 0,
+                                        spaceAfter=6 if line_index == len(b.lines) - 1 else 0)
+                story.append(Paragraph(html.escape(line) if line else "&nbsp;", code_p))
         elif b.kind == "tabletitle":
             story.append(Paragraph(f"<b>{html.escape(inline_text(b.text))}</b>", table_title))
         elif b.kind == "table":
@@ -959,9 +1114,21 @@ def export_pdf(converter: tuple[str, ...], docx_path: Path, pdf_path: Path) -> l
         if proc.returncode != 0 or not pdf_path.exists():
             raise RuntimeError(output or (proc.stderr or "").strip() or "unknown converter error")
     else:
-        subprocess.run([converter[1], "--headless", "--convert-to", "pdf",
+        # Each conversion gets its own LibreOffice profile. Without this, parallel
+        # builds share one user profile and the later soffice invocations silently
+        # produce no PDF at all (the failure is quiet: no log output, no non-zero exit).
+        env = dict(os.environ)
+        profile = env.get("HANDOUT_SOFFICE_PROFILE")
+        if not profile:
+            profile = str(Path(tempfile.gettempdir()) / f"handout_lo_{os.getpid()}")
+        Path(profile).mkdir(parents=True, exist_ok=True)
+        env["SAL_USE_VCLPLUGIN"] = "svp"
+        profile_uri = Path(profile).resolve().as_uri()
+        subprocess.run([converter[1], f"-env:UserInstallation={profile_uri}",
+                        "--headless", "--convert-to", "pdf",
                         "--outdir", str(pdf_path.parent), str(docx_path)],
-                       check=True, capture_output=True)
+                       check=True, capture_output=True, env=env)
+        shutil.rmtree(profile, ignore_errors=True)
         generated = pdf_path.parent / (docx_path.stem + ".pdf")
         if generated.exists() and generated != pdf_path:
             generated.replace(pdf_path)
@@ -986,7 +1153,7 @@ def main() -> int:
         raw = source.read_text(encoding="utf-8").splitlines()
         _, body = parse_frontmatter(raw)
         head = raw[: len(raw) - len(body)]
-        cleaned = head + [strip_citations(x) for x in body]
+        cleaned = head + strip_citations_document(body)
         md_out = out_dir / source.name
         if md_out.resolve() == source:
             raise SystemExit("--out-dir must differ from the source directory; the source Markdown would be overwritten")

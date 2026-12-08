@@ -9,7 +9,7 @@ All values below mirror the reference handout (`第二讲：认识算力/讲义�
 | Element | Font | Size | Line spacing (exact) | Space before / after | Colour |
 | --- | --- | --- | --- | --- | --- |
 | Title (`title` metadata) | Noto Sans CJK SC Bold | 24 pt | 31.2 pt | 0 / 6 pt | `#000000` |
-| Subtitle (`subtitle`, `audience`, `duration`) | Noto Sans CJK SC | 11 pt | 14.3 pt | 0 / 6 pt | `#000000` |
+| Subtitle (`subtitle`, `audience`, `duration`, 通用引擎保留；海光专项禁用) | Noto Sans CJK SC | 11 pt | 14.3 pt | 0 / 6 pt | `#000000` |
 | Heading 1 (`#`) | Noto Sans CJK SC Bold | 20 pt | 26.0 pt | 10 / 6 pt | `#000000` |
 | Heading 2 (`##`) | Noto Sans CJK SC Bold | 18 pt | 23.4 pt | 14 / 8 pt | `#000000` |
 | Heading 3 (`###`) | Noto Sans CJK SC Bold | 13 pt | 16.9 pt | 10 / 6 pt | `#000000` |
@@ -43,7 +43,7 @@ Set `heading_font: Noto Sans CJK SC` and `body_font: Noto Serif CJK SC` to use t
 - Letter paper (8.5 × 11 in) with 0.85 in left and right margins, 0.65 in top and bottom margins; header at 0.25 in and footer at 0.28 in from the paper edge.
 - Header, left aligned: `课程名  /  章名` (`course` metadata, default `算力运维工程师`; `chapter` metadata).
 - Footer, right aligned: the lesson title, then `·`, then the page number.
-- Give the first page a clear title, subtitle, audience or duration, a short orientation paragraph, and learning objectives.
+- Give the first page a clear title, a short orientation paragraph, and learning objectives (for the Haiguang track, do **not** add `subtitle`, `audience`, or `duration` header-bar metadata; `validate_handout.py` treats them as errors).
 - Use Arabic chapter-prefixed section headings for the main route through the lesson (`2.1、`, `2.2、`, `2.3、` for a second lesson). Use the full parent path for subsections (`2.1.1、`, `2.1.2、`).
 - Put tables near the text that explains how to read them. Every table carries a title line above it and every figure carries a caption below it.
 - Use page breaks at meaningful transitions: after the opening orientation, before a major section, or before a recap/self-test. Do not force a page break after every heading.
@@ -70,7 +70,7 @@ One style for every table, applied by the builder in both DOCX and PDF.
 - Every table has a title line directly above it, on its own line, starting with `表` and its number: `表2-1、常见数值格式的占用与用途`. Use the lesson number as the first part of the number (`表2-1` in 第2讲), keep the title short and noun-phrased, and do not put a full stop at the end.
 - The builder renders that line as the table title — bold sans, 10.5 pt, centred above the table, 12 pt below the paragraph before it and 4 pt above the table. Do not write it as a heading or wrap it in `**`.
 - Every figure goes on its own line as a Markdown image; the alt text is the figure caption, rendered below the image in 9.5 pt serif, centred. Describe what the reader should see instead of numbering it `图一`.
-- 图注与表题不写来源括注。不要写「（H3C iFIST 配置指导图3-19）」「（海光培训材料原图）」这类尾巴；出处统一进文末「来源」节。图注的任务是把画面里的编号、位置、状态说清楚，不是给文献做注释。`validate_handout.py` 会对这类括注告警。
+- 图注与表题不写来源括注。不要写「（H3C iFIST 配置指导图3-19）」「（海光培训材料原图）」这类尾巴；海光专项交付讲义全篇（含正文、图注、表注与文末）均不保留出处注释或「资料来源」节，素材与文档溯源统一记录在工作目录 `outline.md`。图注的任务是把画面里的编号、位置、状态说清楚，不是给文献做注释。`validate_handout.py` 会对这类括注告警或拦截。
 - Figures and tables keep 12 pt of clear space above and below, so a table or figure never crowds the surrounding paragraphs.
 - 图默认按版心宽（6.8 in）插入。竖图、竖表或细节局部图这样会接近一页高，在图片路径后写 `{width=55%}` 指定印刷宽度，高度按原图比例缩放，例如 `![前面板指示灯](assets/front.png){width=45%}`。百分比只影响宽度，不改题注与留白。
 - `<!-- md-only -->` 与 `<!-- /md-only -->` 之间的内容只在 Markdown 源里保留（来源清单、检索记录、写作备注），构建时整段丢弃，不进 DOCX/PDF。
@@ -88,6 +88,6 @@ One style for every table, applied by the builder in both DOCX and PDF.
 - Avoid dense card grids, marketing-style hero blocks, decorative gradients, oversized labels, and ornamental borders.
 - Avoid relying on color alone. Tables, callouts, and captions must remain understandable in grayscale.
 - Do not colour body text or headings; the only accent colour is `#23485E`, reserved for links and reference lines. Emphasise with bold, not with colour or size.
-- Keep diagrams simple and labeled. Use descriptive captions instead of `图一`/`图二`/`图三`, and refer to them by their content. Use a redraw only when it clarifies a relationship; cite the source or mark it as a teaching diagram.
+- Keep diagrams simple and labeled. Use descriptive captions instead of `图一`/`图二`/`图三`, and refer to them by their content. Use a redraw only when it clarifies a relationship; keep source traceability in `outline.md` rather than printing provenance notes in the student handout.
 - Never let a polished layout conceal unsupported claims, missing conditions, or an unresolved source.
-- 讲义不写关于自己的话：不声明出处（放来源节或表注，图注不写），不声明"本讲不讲什么"，不做免责（"为避免误解""需要说明的是"）。版面再干净，也盖不住这类噪音。
+- 讲义不写关于自己的话：不声明出处（素材溯源仅留在工作目录 `outline.md`，正文、图注、表注与文末均不写），不声明"本讲不讲什么"，不做免责（"为避免误解""需要说明的是"）。版面再干净，也盖不住这类噪音。

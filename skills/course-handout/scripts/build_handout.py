@@ -55,7 +55,9 @@ SUBTITLE_SPACING = 0.75
 H1_SIZE, H1_LINE = 17.0, 22.1
 H2_SIZE, H2_LINE = 13.0, 16.9
 H3_SIZE, H3_LINE = 13.0, 16.9
-HEADING_BEFORE, HEADING_AFTER = 10.0, 6.0
+H1_BEFORE, H1_AFTER = 10.0, 6.0
+H2_BEFORE, H2_AFTER = 10.0, 6.0
+H3_BEFORE, H3_AFTER = 10.0, 6.0
 CAPTION_SIZE, CAPTION_LINE = 9.5, 12.35
 SMALL_SIZE, SMALL_LINE = 9.5, 14.0
 TABLE_SIZE, TABLE_LINE = 10.5, 15.5
@@ -94,8 +96,33 @@ class Block:
     rows: list[list[str]] = field(default_factory=list)
     path: str = ""
     alt: str = ""
+    width_pct: int = 0  # 0 = full text width; set by ``![alt](path){width=55%}``
     brk: bool = False
     lines: list[str] = field(default_factory=list)
+
+
+_MD_ONLY_OPEN = re.compile(r"^\s*<!--\s*md-only\s*-->\s*$", re.IGNORECASE)
+_MD_ONLY_CLOSE = re.compile(r"^\s*<!--\s*/md-only\s*-->\s*$", re.IGNORECASE)
+
+
+def strip_md_only(lines: list[str]) -> list[str]:
+    """Remove blocks fenced by ``<!-- md-only --> ... <!-- /md-only -->``.
+
+    The fence keeps Markdown-only material (source lists, research notes) in the
+    portable source without printing it in the Word/PDF handout.
+    """
+    kept: list[str] = []
+    hidden = False
+    for line in lines:
+        if _MD_ONLY_CLOSE.match(line):
+            hidden = False
+            continue
+        if _MD_ONLY_OPEN.match(line):
+            hidden = True
+            continue
+        if not hidden:
+            kept.append(line)
+    return kept
 
 
 def parse_frontmatter(lines: list[str]) -> tuple[dict[str, str], list[str]]:
@@ -157,7 +184,7 @@ def is_table_separator(line: str) -> bool:
 def parse_markdown(source: Path) -> tuple[dict[str, str], list[Block]]:
     lines = source.read_text(encoding="utf-8").splitlines()
     meta, lines = parse_frontmatter(lines)
-    lines = strip_citations_document(lines)
+    lines = strip_citations_document(strip_md_only(lines))
     blocks: list[Block] = []
     paragraph: list[str] = []
 
@@ -172,13 +199,6 @@ def parse_markdown(source: Path) -> tuple[dict[str, str], list[Block]]:
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
-        # Material kept in the Markdown for provenance but omitted from DOCX/PDF.
-        if stripped == "<!-- md-only -->":
-            flush()
-            while i < len(lines) and lines[i].strip() != "<!-- /md-only -->":
-                i += 1
-            i += 1
-            continue
         if not stripped:
             flush()
             i += 1
@@ -202,9 +222,12 @@ def parse_markdown(source: Path) -> tuple[dict[str, str], list[Block]]:
             flush(); blocks.append(Block("heading", text=m.group(2), level=len(m.group(1)))); i += 1; continue
         if re.match(r"^[-*_]{3,}\s*$", stripped):
             flush(); blocks.append(Block("rule")); i += 1; continue
-        image = re.match(r"^!\[([^]]*)\]\(([^)]+)\)\s*$", stripped)
+        image = re.match(r"^!\[([^]]*)\]\(([^)]+)\)(?:\s*\{width=(\d{1,3})%\})?\s*$", stripped)
         if image:
-            flush(); blocks.append(Block("image", alt=image.group(1), path=image.group(2))); i += 1; continue
+            flush()
+            blocks.append(Block("image", alt=image.group(1), path=image.group(2),
+                                width_pct=int(image.group(3)) if image.group(3) else 0))
+            i += 1; continue
         if stripped.startswith(">"):
             flush(); blocks.append(Block("quote", text=re.sub(r"^>\s?", "", stripped))); i += 1; continue
         if re.match(r"^(?:[-*+]\s+|\d+[.)]\s+)", stripped):
@@ -450,30 +473,31 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
         if borders is not None:
             for node in borders.findall(qn("w:pBdr")):
                 borders.remove(node)
-    set_style("Heading 1", head_font, H1_SIZE, True, HEADING_BEFORE, HEADING_AFTER, H1_LINE)
-    set_style("Heading 2", head_font, H2_SIZE, True, HEADING_BEFORE, HEADING_AFTER, H2_LINE)
-    set_style("Heading 3", head_font, H3_SIZE, True, HEADING_BEFORE, HEADING_AFTER, H3_LINE)
+    set_style("Heading 1", head_font, H1_SIZE, True, H1_BEFORE, H1_AFTER, H1_LINE)
+    set_style("Heading 2", head_font, H2_SIZE, True, H2_BEFORE, H2_AFTER, H2_LINE)
+    set_style("Heading 3", head_font, H3_SIZE, True, H3_BEFORE, H3_AFTER, H3_LINE)
     set_style("Caption", body_font, CAPTION_SIZE, False, 0.0, BODY_AFTER, CAPTION_LINE)
-    try:
-        code_style = styles["Handout Code"]
-    except KeyError:
-        code_style = styles.add_style("Handout Code", 1)
-    code_style.font.name = CODE_FONT
-    code_style.font.size = Pt(CODE_SIZE)
-    code_style.font.color.rgb = RGBColor.from_string(TEXT_COLOR)
-    _crpr = code_style.element.find(qn("w:rPr"))
-    if _crpr is None:
-        _crpr = OxmlElement("w:rPr"); code_style.element.append(_crpr)
-    _crf = _crpr.find(qn("w:rFonts"))
-    if _crf is None:
-        _crf = OxmlElement("w:rFonts"); _crpr.insert(0, _crf)
-    for _attr in ("ascii", "hAnsi", "cs"):
-        _crf.set(qn("w:" + _attr), CODE_FONT)
-    _crf.set(qn("w:eastAsia"), body_font)
-    _cpf = code_style.paragraph_format
-    _cpf.space_before = Pt(0); _cpf.space_after = Pt(0)
-    _cpf.line_spacing = Pt(CODE_LINE)
-    _cpf.left_indent = Inches(CODE_INDENT)
+    if any(b.kind == "code" for b in blocks):
+        try:
+            code_style = styles["Handout Code"]
+        except KeyError:
+            code_style = styles.add_style("Handout Code", 1)
+        code_style.font.name = CODE_FONT
+        code_style.font.size = Pt(CODE_SIZE)
+        code_style.font.color.rgb = RGBColor.from_string(TEXT_COLOR)
+        _crpr = code_style.element.find(qn("w:rPr"))
+        if _crpr is None:
+            _crpr = OxmlElement("w:rPr"); code_style.element.append(_crpr)
+        _crf = _crpr.find(qn("w:rFonts"))
+        if _crf is None:
+            _crf = OxmlElement("w:rFonts"); _crpr.insert(0, _crf)
+        for _attr in ("ascii", "hAnsi", "cs"):
+            _crf.set(qn("w:" + _attr), CODE_FONT)
+        _crf.set(qn("w:eastAsia"), body_font)
+        _cpf = code_style.paragraph_format
+        _cpf.space_before = Pt(0); _cpf.space_after = Pt(0)
+        _cpf.line_spacing = Pt(CODE_LINE)
+        _cpf.left_indent = Inches(CODE_INDENT)
     styles["Subtitle"].font.italic = False
 
     title = doc.add_paragraph(style="Title")
@@ -485,7 +509,11 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
         format_paragraph(p, 0.0, BODY_AFTER, SUBTITLE_LINE, WD_ALIGN_PARAGRAPH.LEFT)
         style_run(p.add_run("    ".join(subtitle_parts)), head_font, SUBTITLE_SIZE, False, TEXT_COLOR, SUBTITLE_SPACING)
 
-    heading = {1: (head_font, H1_SIZE, H1_LINE), 2: (head_font, H2_SIZE, H2_LINE), 3: (head_font, H3_SIZE, H3_LINE)}
+    heading = {
+        1: (head_font, H1_SIZE, H1_LINE, H1_BEFORE, H1_AFTER),
+        2: (head_font, H2_SIZE, H2_LINE, H2_BEFORE, H2_AFTER),
+        3: (head_font, H3_SIZE, H3_LINE, H3_BEFORE, H3_AFTER),
+    }
 
     def spacer(before: float, after: float, line: float) -> None:
         p = doc.add_paragraph()
@@ -498,9 +526,9 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
             continue
         if b.kind == "heading":
             level = min(max(b.level, 1), 3)
-            font, size, line = heading[level]
+            font, size, line, before, after = heading[level]
             p = doc.add_paragraph(style=f"Heading {level}")
-            format_paragraph(p, HEADING_BEFORE, HEADING_AFTER, line, keep_next=True)
+            format_paragraph(p, before, after, line, keep_next=True)
             if b.brk:
                 p.paragraph_format.page_break_before = True
             style_run(p.add_run(inline_text(b.text)), font, size, True, TEXT_COLOR)
@@ -535,7 +563,8 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
                 # Exact leading would clip an inline picture to one line, so this
                 # paragraph keeps automatic spacing.
                 p.paragraph_format.line_spacing = 1.0
-                p.add_run().add_picture(str(image_path), width=text_width)
+                width = text_width * b.width_pct / 100.0 if b.width_pct else text_width
+                p.add_run().add_picture(str(image_path), width=width)
                 if b.alt:
                     cap = doc.add_paragraph(style="Caption")
                     format_paragraph(cap, FIGURE_NOTE_BEFORE, CAPTION_AFTER, CAPTION_LINE,
@@ -574,7 +603,8 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
                              WD_ALIGN_PARAGRAPH.CENTER, keep_next=True)
             add_text_runs(p, b.text, head_font, TABLE_TITLE_SIZE, TEXT_COLOR, bold_all=True)
         elif b.kind == "table":
-            spacer(0.0 if previous_kind == "tabletitle" else TABLE_BEFORE, 0.0, 6.0)
+            if previous_kind != "tabletitle":
+                spacer(TABLE_BEFORE, 0.0, 6.0)
             cols = max(1, len(b.headers))
             table = doc.add_table(rows=1, cols=cols)
             table.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -850,11 +880,11 @@ def build_pdf(source: Path, out: Path, meta: dict[str, str], blocks: list[Block]
     subtitle = ParagraphStyle("HandoutSubtitle", parent=body, fontName=family_sans, fontSize=SUBTITLE_SIZE,
                               leading=SUBTITLE_LINE, spaceAfter=BODY_AFTER)
     h1 = ParagraphStyle("HandoutH1", parent=body, fontName=family_bold, fontSize=H1_SIZE, leading=H1_LINE,
-                        spaceBefore=HEADING_BEFORE, spaceAfter=HEADING_AFTER, keepWithNext=True)
+                        spaceBefore=H1_BEFORE, spaceAfter=H1_AFTER, keepWithNext=True)
     h2 = ParagraphStyle("HandoutH2", parent=body, fontName=family_bold, fontSize=H2_SIZE, leading=H2_LINE,
-                        spaceBefore=HEADING_BEFORE, spaceAfter=HEADING_AFTER, keepWithNext=True)
+                        spaceBefore=H2_BEFORE, spaceAfter=H2_AFTER, keepWithNext=True)
     h3 = ParagraphStyle("HandoutH3", parent=body, fontName=family_bold, fontSize=H3_SIZE, leading=H3_LINE,
-                        spaceBefore=HEADING_BEFORE, spaceAfter=HEADING_AFTER, keepWithNext=True)
+                        spaceBefore=H3_BEFORE, spaceAfter=H3_AFTER, keepWithNext=True)
     caption = ParagraphStyle("HandoutCaption", parent=body, fontSize=CAPTION_SIZE, leading=CAPTION_LINE,
                              alignment=TA_CENTER, spaceBefore=FIGURE_NOTE_BEFORE, spaceAfter=CAPTION_AFTER)
     table_title = ParagraphStyle("HandoutTableTitle", parent=body, fontName=family_sans, fontSize=TABLE_TITLE_SIZE,
@@ -900,7 +930,11 @@ def build_pdf(source: Path, out: Path, meta: dict[str, str], blocks: list[Block]
             image_path = (source.parent / b.path).resolve()
             if image_path.exists():
                 image = Image(str(image_path))
-                image._restrictSize((PAGE_W - 2 * MARGIN_LR) * inch, 4.2 * inch)
+                avail = (PAGE_W - 2 * MARGIN_LR) * inch
+                if b.width_pct:
+                    image.drawWidth = avail * b.width_pct / 100.0
+                    image.drawHeight = image.drawWidth * image.imageHeight / image.imageWidth
+                image._restrictSize(avail, 4.2 * inch)
                 image.hAlign = "CENTER"
                 story.append(Spacer(1, IMAGE_BEFORE))
                 story.append(image)
@@ -908,29 +942,6 @@ def build_pdf(source: Path, out: Path, meta: dict[str, str], blocks: list[Block]
                     story.append(Paragraph(html.escape(b.alt), caption))
                 else:
                     story.append(Spacer(1, CAPTION_AFTER))
-        elif b.kind == "code":
-            code_font = CODE_FONT
-            for line_index, line in enumerate(b.lines):
-                cp = doc.add_paragraph(style="Handout Code")
-                cp.paragraph_format.space_before = Pt(6 if line_index == 0 else 0)
-                cp.paragraph_format.space_after = Pt(6 if line_index == len(b.lines) - 1 else 0)
-                cp.paragraph_format.left_indent = Inches(CODE_INDENT)
-                cp.paragraph_format.line_spacing = Pt(CODE_LINE)
-                _cpr = cp._p.get_or_add_pPr()
-                _shd = OxmlElement("w:shd")
-                _shd.set(qn("w:val"), "clear"); _shd.set(qn("w:color"), "auto")
-                _shd.set(qn("w:fill"), CODE_FILL)
-                _cpr.append(_shd)
-                _bdr = OxmlElement("w:pBdr")
-                _left = OxmlElement("w:left")
-                _left.set(qn("w:val"), "single"); _left.set(qn("w:sz"), "12")
-                _left.set(qn("w:space"), "4"); _left.set(qn("w:color"), CODE_RULE)
-                _bdr.append(_left)
-                _cpr.append(_bdr)
-                _run = cp.add_run(line if line else " ")
-                _rfonts(_run, code_font)
-                _run.font.size = Pt(CODE_SIZE)
-                _run.font.color.rgb = RGBColor.from_string(TEXT_COLOR)
         elif b.kind == "code":
             for line_index, line in enumerate(b.lines):
                 code_p = ParagraphStyle("HandoutCodeLine", parent=code_style,
@@ -992,9 +1003,53 @@ def build_pdf(source: Path, out: Path, meta: dict[str, str], blocks: list[Block]
 # The DOCX is the layout source of truth: exporting the PDF from it keeps page
 # breaks, line breaking and bold headings identical in both files. The bundled
 # ReportLab renderer stays as a portable fallback.
+def harness_resource_dirs() -> list[Path]:
+    """Locate DeepSeek Harness resource directories on Windows."""
+    dirs: list[Path] = []
+    if os.name != "nt":
+        return dirs
+    try:
+        import winreg
+        roots = (
+            (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        )
+        for hive, sub in roots:
+            try:
+                key = winreg.OpenKey(hive, sub)
+            except OSError:
+                continue
+            with key:
+                for index in range(winreg.QueryInfoKey(key)[0]):
+                    try:
+                        child = winreg.OpenKey(key, winreg.EnumKey(key, index))
+                    except OSError:
+                        continue
+                    with child:
+                        try:
+                            name = str(winreg.QueryValueEx(child, "DisplayName")[0])
+                            location = str(winreg.QueryValueEx(child, "InstallLocation")[0])
+                        except OSError:
+                            continue
+                        if "deepseek harness" in name.lower() and location:
+                            dirs.append(Path(location) / "resources")
+    except Exception:
+        pass
+    for base in (os.environ.get("LOCALAPPDATA"), os.environ.get("PROGRAMFILES"),
+                 os.environ.get("PROGRAMFILES(X86)")):
+        if not base:
+            continue
+        dirs.append(Path(base) / "Programs" / "DeepSeek Harness" / "resources")
+        dirs.append(Path(base) / "DeepSeek Harness" / "resources")
+    return dirs
+
+
 LO_KIT_CANDIDATES = [
     "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar.unpacked/dsh/node_modules/"
     "@deepseek-ai/libreoffice-kit/lib/cli.js",
+    *[str(base / "app.asar.unpacked/dsh/node_modules/@deepseek-ai/libreoffice-kit/lib/cli.js")
+      for base in harness_resource_dirs()],
 ]
 # Family names that Office converters map onto the platform's own Heiti/Songti
 # through their built-in substitution table. A font list cannot tell whether the
@@ -1004,8 +1059,14 @@ CJK_FONT_ALIASES = {
     "SimHei", "SimSun", "KaiTi", "FangSong", "Microsoft YaHei", "微软雅黑",
 }
 
+# python-docx's default template carries latent styles that name Courier/Symbol
+# even though no handout paragraph uses them; converters still report them.
+INERT_TEMPLATE_FONTS = {"Courier", "Symbol", "Wingdings"}
+
 LO_NODE_CANDIDATES = [
     "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime/dependencies/node/bin/node",
+    *[str(base / "runtime/primary-runtime/dependencies/node/bin/node.exe")
+      for base in harness_resource_dirs()],
 ]
 
 
@@ -1036,7 +1097,7 @@ def export_pdf(converter: tuple[str, ...], docx_path: Path, pdf_path: Path) -> l
     if converter[0] == "kit":
         _, node, cli = converter
         proc = subprocess.run([node, cli, "convert", "--input", str(docx_path), "--output", str(pdf_path)],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
         output = (proc.stdout or "").strip()
         missing: list[str] = []
         for line in reversed(output.splitlines()):
@@ -1060,7 +1121,8 @@ def export_pdf(converter: tuple[str, ...], docx_path: Path, pdf_path: Path) -> l
             profile = str(Path(tempfile.gettempdir()) / f"handout_lo_{os.getpid()}")
         Path(profile).mkdir(parents=True, exist_ok=True)
         env["SAL_USE_VCLPLUGIN"] = "svp"
-        subprocess.run([converter[1], f"-env:UserInstallation=file://{profile}",
+        profile_uri = Path(profile).resolve().as_uri()
+        subprocess.run([converter[1], f"-env:UserInstallation={profile_uri}",
                         "--headless", "--convert-to", "pdf",
                         "--outdir", str(pdf_path.parent), str(docx_path)],
                        check=True, capture_output=True, env=env)
@@ -1135,7 +1197,8 @@ def main() -> int:
                     # On macOS 黑体/宋体 map onto Heiti SC / Songti SC predictably;
                     # elsewhere a missing family means a real fallback, so warn.
                     aliases = CJK_FONT_ALIASES if sys.platform == "darwin" else set()
-                    unexpected = [name for name in missing if name not in aliases]
+                    unexpected = [name for name in missing
+                                  if name not in aliases and name not in INERT_TEMPLATE_FONTS]
                     if unexpected:
                         print("warning: the converter substituted these fonts: " + ", ".join(unexpected)
                               + ". Run scripts/install_fonts.py once, then rebuild, "

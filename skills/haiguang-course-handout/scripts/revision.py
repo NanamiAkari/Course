@@ -70,12 +70,35 @@ def read_doc(path: Path):
     return paragraphs, tables
 
 
+def find_office_lock(path: Path) -> Path | None:
+    """Detect Word/WPS sidecar lock files (~$... / .~...) in the same folder."""
+    if not path.parent.exists():
+        return None
+    candidates = [
+        path.parent / f"~${path.name}",
+        path.parent / f".~{path.name}",
+    ]
+    if len(path.stem) > 2:
+        candidates.append(path.parent / f"~${path.name[2:]}")
+    for cand in candidates:
+        if cand.exists():
+            return cand
+    return None
+
+
 def cmd_lock(path: Path) -> int:
+    if not path.exists():
+        print(f"error: missing {path}", file=sys.stderr)
+        return 2
+    lock_file = find_office_lock(path)
+    if lock_file is not None:
+        print(f"LOCKED  {path}  (lock file {lock_file.name} present) — close the file in Word/WPS first")
+        return 1
     try:
         with path.open("ab"):
             pass
     except OSError as exc:
-        print(f"LOCKED  {path}  ({exc.strerror}) — close the file in Word first")
+        print(f"LOCKED  {path}  ({exc.strerror}) — close the file in Word/WPS first")
         return 1
     print(f"writable {path}")
     return 0

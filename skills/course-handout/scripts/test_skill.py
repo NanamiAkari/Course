@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import importlib.util
+import os
 import subprocess
 import sys
 import tempfile
@@ -32,6 +34,12 @@ subtitle: 最小可验证样例
 | --- | --- |
 | A | 示例 |
 
+```python
+print(sys.argv[1])
+```
+
+![示意图片](sample.png){width=50%}
+
 ## 来源
 
 课程资料。
@@ -45,19 +53,33 @@ subtitle: 最小可验证样例
 
 
 
-def build(source: Path, out: Path, formats: str) -> None:
+def build(source: Path, out: Path, formats: str, extra_env: dict[str, str] | None = None) -> None:
+    env = dict(os.environ, **(extra_env or {}))
     subprocess.run([PYTHON, str(SCRIPTS / "build_handout.py"), str(source),
-                    "--out-dir", str(out), "--formats", formats], check=True)
+                    "--out-dir", str(out), "--formats", formats], check=True, env=env)
+
+
+def make_sample_png(path: Path) -> None:
+    from PIL import Image
+    Image.new("RGB", (120, 60), color=(230, 236, 242)).save(path)
 
 
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="course-handout-test-") as raw:
         work = Path(raw)
+        make_sample_png(work / "sample.png")
         source = work / "lesson.md"
         source.write_text(LESSON, encoding="utf-8")
 
         out = work / "out"
         build(source, out, "md,docx,pdf")
+
+        # Also exercise the ReportLab fallback path when reportlab is installed.
+        if importlib.util.find_spec("reportlab") is not None:
+            out_rl = work / "out_rl"
+            build(source, out_rl, "pdf", extra_env={"HANDOUT_PDF_FROM": "markdown"})
+            if (out_rl / "lesson.pdf").read_bytes()[:5] != b"%PDF-":
+                raise AssertionError("ReportLab PDF fallback failed")
 
         for name in ("lesson.md", "lesson.docx", "lesson.pdf"):
             path = out / name
@@ -88,8 +110,14 @@ def main() -> int:
             raise AssertionError("md-only block leaked into the DOCX")
         if "仅供查证" not in (out / "lesson.md").read_text(encoding="utf-8"):
             raise AssertionError("md-only block was dropped from the Markdown copy")
-        if "仅供查证" in "".join(p.extract_text() or "" for p in __import__("pypdf").PdfReader(str(out / "lesson.pdf")).pages):
-            raise AssertionError("md-only block leaked into the PDF")
+        if importlib.util.find_spec("pypdf") is not None:
+            pdf_text = "".join(p.extract_text() or "" for p in __import__("pypdf").PdfReader(str(out / "lesson.pdf")).pages)
+            if "仅供查证" in pdf_text:
+                raise AssertionError("md-only block leaked into the PDF")
+        elif importlib.util.find_spec("fitz") is not None:
+            pdf_text = "".join(page.get_text() for page in __import__("fitz").open(str(out / "lesson.pdf")))
+            if "仅供查证" in pdf_text:
+                raise AssertionError("md-only block leaked into the PDF")
 
         # Default typefaces follow the Chinese academic convention.
         if doc.styles["Normal"].font.name != "宋体":
@@ -98,6 +126,29 @@ def main() -> int:
             raise AssertionError(f"heading font is {doc.styles['Heading 2'].font.name!r}, expected 黑体")
         if doc.styles["Heading 2"].font.size.pt != 13 or doc.styles["Normal"].font.size.pt != 11.5:
             raise AssertionError("sizes changed; the typeface switch must not touch them")
+
+        # Code block subscript must survive citation stripping.
+        if not any("sys.argv[1]" in p.text for p in doc.paragraphs):
+            raise AssertionError("code block content was missing or stripped")
+
+        # revision.py lock (including ~$ sidecar), backup, and diff smoke test.
+        docx_path = out / "lesson.docx"
+        subprocess.run([PYTHON, str(SCRIPTS / "revision.py"), "lock", str(docx_path)], check=True)
+        lock_sidecar = docx_path.parent / f"~${docx_path.name}"
+        lock_sidecar.write_bytes(b"lock")
+        locked = subprocess.run([PYTHON, str(SCRIPTS / "revision.py"), "lock", str(docx_path)],
+                                capture_output=True, text=True)
+        lock_sidecar.unlink()
+        if locked.returncode != 1 or "LOCKED" not in locked.stdout:
+            raise AssertionError(f"revision.py lock missed ~$ sidecar: {locked.stdout}")
+        backup_dir = work / "backups"
+        subprocess.run([PYTHON, str(SCRIPTS / "revision.py"), "backup", str(docx_path),
+                        "--to", str(backup_dir)], check=True)
+        backups = list(backup_dir.glob("*.docx"))
+        if len(backups) != 1:
+            raise AssertionError(f"expected 1 backup file, got {backups}")
+        subprocess.run([PYTHON, str(SCRIPTS / "revision.py"), "diff", str(backups[0]), str(docx_path)],
+                       check=True)
 
     print("course-handout tests passed")
     return 0

@@ -13,6 +13,14 @@ from pathlib import Path
 WARNINGS: list[str] = []
 
 
+FENCED_CODE = re.compile(r"(?ms)^[ \t]*```[^\n]*\n.*?^[ \t]*```[ \t]*$")
+
+
+def strip_code_blocks_and_spans(text: str) -> str:
+    """Remove fenced code blocks and inline code spans before prose checks."""
+    return re.sub(r"`[^`]*`", "", FENCED_CODE.sub("", text))
+
+
 def validate_md(path: Path) -> list[str]:
     errors: list[str] = []
     text = path.read_text(encoding="utf-8")
@@ -63,7 +71,7 @@ def validate_md(path: Path) -> list[str]:
     errors += meta_phrase_errors(text)
     WARNINGS.extend(quote_warnings(text))
     WARNINGS.extend(ai_tone_warnings(text))
-    errors += citation_errors(re.sub(r"`[^`]*`", "", text))
+    errors += citation_errors(strip_code_blocks_and_spans(text))
     return errors
 
 
@@ -83,9 +91,8 @@ def next_lesson_warnings(text: str) -> list[str]:
     return [f"正文里有跨讲衔接「{found[0]}」：讲义自成一讲，讲到哪儿就在哪儿收尾（衔接句删掉）"]
 
 
-# Figure captions and table titles describe what the reader sees. A source in
-# parentheses ("(H3C iFIST 配置指导图3-19)") belongs in the sources list, not in
-# the caption, so the caption stays one clean line under the picture.
+# Figure captions and table titles describe what the reader sees. Any source
+# provenance belongs only in working `outline.md`, never in the handout itself.
 SOURCE_PAREN = re.compile(r"[（(][^）)]{0,40}?(图\s*\d|手册|指南|配置指导|培训材料|原图|白皮书)[^）)]{0,20}?[）)]")
 
 
@@ -95,7 +102,7 @@ def caption_source_warnings(captions: list[str]) -> list[str]:
         match = SOURCE_PAREN.search(caption)
         if match:
             snippet = caption[:40] + ("…" if len(caption) > 40 else "")
-            found.append(f"图注/表题里带来源括注「{match.group(0)}」：{snippet}（出处放来源节，图注不写）")
+            found.append(f"图注/表题里带来源括注「{match.group(0)}」：{snippet}（出处仅记入工作目录 outline.md，讲义内不写）")
     return found
 
 
@@ -146,7 +153,7 @@ def quote_warnings(text: str) -> list[str]:
         parts = body.split("---", 2)
         if len(parts) == 3:
             body = parts[2]
-    body = re.sub(r"`[^`]*`", "", body)
+    body = strip_code_blocks_and_spans(body)
     hits = len(ASCII_QUOTE.findall(body))
     if hits:
         return [f"正文里有 {hits} 个 ASCII 双引号：渲染时会变成镜像的「”」，请改用中文引号「“ ”」"]
@@ -164,7 +171,7 @@ def ai_tone_warnings(text: str) -> list[str]:
         parts = body.split("---", 2)
         if len(parts) == 3:
             body = parts[2]
-    body = re.sub(r"`[^`]*`", "", body)
+    body = strip_code_blocks_and_spans(body)
     found = sorted(set(AI_TONE_WORDS.findall(body)))
     if found:
         return [f"正文出现生硬 AI 腔或防御性套话：{'、'.join(found)}（建议改用平实工程用语）"]
@@ -190,7 +197,7 @@ def meta_phrase_errors(text: str) -> list[str]:
         parts = body.split("---", 2)
         if len(parts) == 3:
             body = parts[2]
-    body = re.sub(r"`[^`]*`", "", body)
+    body = strip_code_blocks_and_spans(body)
     found: list[str] = []
     for pattern, reason in META_PATTERNS:
         for match in pattern.finditer(body):
@@ -221,7 +228,7 @@ def citation_errors(text: str, rendered: bool = False) -> list[str]:
 # --- skeleton ---------------------------------------------------------------
 #
 # Every lesson carries the same blocks in this order:
-#   学习目标 -> 理论节 -> 实训 -> 硬件 -> 视频 -> 小结（-> 附录 / 来源）
+#   学习目标 -> 理论节 -> 实训 -> 硬件 -> 视频 -> 小结（-> 附录）
 # The theory block is "whatever H2 sits between 目标 and 实训"; it must exist and
 # must not smuggle in step-by-step practice sections.
 BLOCKS = (
@@ -231,7 +238,7 @@ BLOCKS = (
     ("视频节", re.compile(r"视频"), "「视频」"),
     ("小结节", re.compile(r"小结|回顾|总结|自测"), "「小结」「回顾」或「自测」"),
 )
-TRAILING = re.compile(r"^(附录|来源|参考|附)")
+TRAILING = re.compile(r"^(附录|附)")
 ACTION_HEAD = re.compile(r"^(逐步|实训|实操)")
 NUMBERED_H2 = re.compile(r"^\d+\.\d+、")
 TABLE_ID = re.compile(r"^表\s*(\d+)\s*[-－]\s*(\d+)、")

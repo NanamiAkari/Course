@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -33,6 +34,10 @@ title: 测试讲义
 | --- | --- |
 | A | 示例 |
 
+```bash
+echo "${arr[1]}"
+```
+
 ## 1.3、具体实训内容
 
 ### 1.3.1、做一件事
@@ -49,7 +54,7 @@ title: 测试讲义
 
 表1-3、工具
 
-| 名称 | 型号 / 规格 | 用途 |
+| 名称 | 型号与规格 | 用途 |
 | --- | --- | --- |
 | 螺丝刀 | T25 | 挂耳螺钉 |
 
@@ -73,9 +78,10 @@ title: 测试讲义
 """
 
 
-def build(source: Path, out: Path, formats: str) -> None:
+def build(source: Path, out: Path, formats: str, extra_env: dict[str, str] | None = None) -> None:
+    env = dict(os.environ, **(extra_env or {}))
     subprocess.run([PYTHON, str(SCRIPTS / "build_handout.py"), str(source),
-                    "--out-dir", str(out), "--formats", formats], check=True)
+                    "--out-dir", str(out), "--formats", formats], check=True, env=env)
 
 
 def validate(path: Path) -> subprocess.CompletedProcess:
@@ -91,6 +97,13 @@ def main() -> int:
 
         out = work / "out"
         build(source, out, "md,docx,pdf")
+
+        # Also exercise the ReportLab fallback path when reportlab is installed.
+        if importlib.util.find_spec("reportlab") is not None:
+            out_rl = work / "out_rl"
+            build(source, out_rl, "pdf", extra_env={"HANDOUT_PDF_FROM": "markdown"})
+            if (out_rl / "lesson.pdf").read_bytes()[:5] != b"%PDF-":
+                raise AssertionError("ReportLab PDF fallback failed")
 
         for name in ("lesson.md", "lesson.docx", "lesson.pdf"):
             path = out / name
@@ -250,6 +263,18 @@ def main() -> int:
         result = validate(mixed_source)
         if result.returncode == 0 or "动作小节" not in result.stdout:
             raise AssertionError(f"a 逐步 section inside the theory block must fail: {result.stdout}")
+
+        # Code block subscript must survive and revision.py lock must detect ~$ sidecars.
+        if not any('arr[1]' in p.text for p in doc.paragraphs):
+            raise AssertionError("code block content was missing or stripped")
+        docx_path = out / "lesson.docx"
+        lock_sidecar = docx_path.parent / f"~${docx_path.name}"
+        lock_sidecar.write_bytes(b"lock")
+        locked = subprocess.run([PYTHON, str(SCRIPTS / "revision.py"), "lock", str(docx_path)],
+                                capture_output=True, text=True, encoding="utf-8", env=ENV)
+        lock_sidecar.unlink()
+        if locked.returncode != 1 or "LOCKED" not in locked.stdout:
+            raise AssertionError(f"revision.py lock missed ~$ sidecar: {locked.stdout}")
 
     print("haiguang-course-handout tests passed")
     return 0
