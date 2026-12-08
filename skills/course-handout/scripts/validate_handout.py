@@ -16,7 +16,7 @@ def validate_md(path: Path) -> list[str]:
     lines = text.splitlines()
     if not lines or not any(re.match(r"^#\s+\S", line) for line in lines): errors.append("missing level-1 title")
     if not re.search(r"(?i)(学习目标|learning objectives|objectives)", text): errors.append("missing learning objectives")
-    if not re.search(r"(?i)(练习|自测|随堂思考|exercise|self-test)", text): errors.append("missing learner practice or self-test")
+    if not re.search(r"(?i)(练习|习题|自测|随堂思考|exercise|self-test)", text): errors.append("missing learner practice or self-test")
     if not re.search(r"(?i)(来源|参考|source|reference)", text): errors.append("missing sources section or source marker")
     for target in re.findall(r"!\[[^]]*\]\(([^)]+)\)|\[[^]]+\]\(([^)]+)\)", text):
         value = next(x for x in target if x)

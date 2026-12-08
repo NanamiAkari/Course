@@ -4,18 +4,23 @@ DSH（DeepSeek Harness）技能包，与仓库里的课程讲义（「前40讲�
 
 | 技能 | 用途 |
 | --- | --- |
-| [`haiguang-course-handout`](haiguang-course-handout/SKILL.md) | 把海光专项课程资料做成中文讲义：先对齐再动笔、固定骨架、原图与重排表并存、去 AI 味与聚焦核心实操、修订不覆盖 Word 手改；产出 Markdown 源 + DOCX（可选 PDF） |
-| [`course-handout`](course-handout/SKILL.md) | 通用课程讲义技能（前 40 讲）：将大纲与参考资料整理为结构统一、面向零基础学习者的 Markdown / DOCX / PDF 讲义 |
+| [`courseware-editorial`](courseware-editorial/SKILL.md) | 课程资料写作与审校（内容主技能）：资料调研与结构协商、分模块多文风起草/充实、截图/标黄问题归因诊断、外部经典教材对标多方案、Word 就地修订协议 |
+| [`course-handout`](course-handout/SKILL.md) | 讲义排版与构建（排版工具技能）：规范 Markdown → DOCX / PDF 构建导出、字体嵌入与结构/版面校验 |
+| [`haiguang-course-handout`](haiguang-course-handout/SKILL.md) | 海光专项课程讲义技能（后 10 讲）：先对齐再动笔、固定骨架、原图与重排表并存、聚焦核心实操、修订不覆盖 Word 手改 |
 
-## 安装
+## 安装与自动发现
+
+- **Antigravity 用户（推荐，零配置）**：仓库根目录已配置 [`.agents/skills.json`](../.agents/skills.json) 与 [`AGENTS.md`](../AGENTS.md)，`git clone` 后打开仓库即可自动发现并加载本目录下全部技能，无需手动复制。
+- **DSH 用户**：
 
 ```bash
 git clone https://github.com/NanamiAkari/Course.git
-cp -R Course/skills/haiguang-course-handout ~/.dsh/skills/
+cp -R Course/skills/courseware-editorial ~/.dsh/skills/
 cp -R Course/skills/course-handout ~/.dsh/skills/
+cp -R Course/skills/haiguang-course-handout ~/.dsh/skills/
 ```
 
-装好后在 DSH 里以技能名 `haiguang-course-handout` 调用。
+日常开发推荐组合：`courseware-editorial`（管内容、流程与修订）+ `course-handout`（管排版、导出与验收）；海光专项使用 `haiguang-course-handout`。
 
 ## 字体（可选）
 
