@@ -1,0 +1,7 @@
+interface:
+  display_name: "Courseware Editorial"
+  short_description: "课程讲义的内容策划、多文风起草、标记诊断、外部对标与审校修订"
+  default_prompt: "Use $courseware-editorial to plan, draft, diagnose, or revise this lesson's content before handing off layout to course-handout."
+
+policy:
+  allow_implicit_invocation: true
