@@ -30,9 +30,8 @@ from typing import Any
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 
 # --- Typography --------------------------------------------------------------
-# Sizes are points; line spacing is an exact leading in points. Values come
-# from the reference handout's styles.xml, except that heading 3 is set to
-# 13 pt so second- and third-level headings share one size.
+# Sizes are points; line spacing is an exact leading in points. Headings form a
+# clear step ladder: Title 24 pt -> H1 17 pt -> H2 15 pt -> H3 13 pt -> Body 11.5 pt.
 SERIF = "Noto Serif CJK SC"  # 正文、表格内容、图注、小字
 SANS = "Noto Sans CJK SC"  # 标题、表格表头、页眉页脚
 # Defaults follow the Chinese academic convention: 标题黑体、正文宋体. The bundled
@@ -53,11 +52,11 @@ TITLE_SPACING = 0.25  # letter spacing, points
 SUBTITLE_SIZE, SUBTITLE_LINE = 11.0, 14.3
 SUBTITLE_SPACING = 0.75
 H1_SIZE, H1_LINE = 17.0, 22.1
-H2_SIZE, H2_LINE = 13.0, 16.9
-H3_SIZE, H3_LINE = 13.0, 16.9
+H2_SIZE, H2_LINE = 15.0, 20.0
+H3_SIZE, H3_LINE = 13.0, 17.5
 H1_BEFORE, H1_AFTER = 10.0, 6.0
-H2_BEFORE, H2_AFTER = 10.0, 6.0
-H3_BEFORE, H3_AFTER = 10.0, 6.0
+H2_BEFORE, H2_AFTER = 14.0, 6.0
+H3_BEFORE, H3_AFTER = 10.0, 5.0
 CAPTION_SIZE, CAPTION_LINE = 9.5, 12.35
 SMALL_SIZE, SMALL_LINE = 9.5, 14.0
 TABLE_SIZE, TABLE_LINE = 10.5, 15.5

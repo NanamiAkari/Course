@@ -9,7 +9,8 @@
 | Title (`title`) | heading Bold | 24 pt | 31.2 pt | 0 / 6 pt | `#000000` |
 | Subtitle | heading | 11 pt | 14.3 pt | 0 / 6 pt | `#000000` |
 | Heading 1 (`#`) | heading Bold | 17 pt | 22.1 pt | 10 / 6 pt | `#000000` |
-| Heading 2 / 3 (`##` / `###`) | heading Bold | 13 pt | 16.9 pt | 10 / 6 pt | `#000000` |
+| Heading 2 (`##`，如 `2.3、`) | heading Bold | 15 pt | 20 pt | 14 / 6 pt | `#000000` |
+| Heading 3 (`###`，如 `2.3.1、`) | heading Bold | 13 pt | 17.5 pt | 10 / 5 pt | `#000000` |
 | 正文 / 列表项 | body | 11.5 pt | 18.5 pt | 0 / 6 pt | `#000000` |
 | 表题（表上方居中） | heading Bold | 10.5 pt | 15.5 pt | 12 / 4 pt | `#000000` |
 | 图注（图下方居中） | body | 9.5 pt | 12.35 pt | 3 / 12 pt | `#000000` |

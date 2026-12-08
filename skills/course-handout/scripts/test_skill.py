@@ -124,8 +124,10 @@ def main() -> int:
             raise AssertionError(f"body font is {doc.styles['Normal'].font.name!r}, expected 宋体")
         if doc.styles["Heading 2"].font.name != "黑体":
             raise AssertionError(f"heading font is {doc.styles['Heading 2'].font.name!r}, expected 黑体")
-        if doc.styles["Heading 2"].font.size.pt != 13 or doc.styles["Normal"].font.size.pt != 11.5:
-            raise AssertionError("sizes changed; the typeface switch must not touch them")
+        if (doc.styles["Heading 2"].font.size.pt != 15
+                or doc.styles["Heading 3"].font.size.pt != 13
+                or doc.styles["Normal"].font.size.pt != 11.5):
+            raise AssertionError("sizes changed; expected H2=15, H3=13, Normal=11.5")
 
         # Code block subscript must survive citation stripping.
         if not any("sys.argv[1]" in p.text for p in doc.paragraphs):
