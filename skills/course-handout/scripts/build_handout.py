@@ -69,7 +69,7 @@ CODE_SIZE, CODE_LINE = 9.5, 12.5
 CODE_FILL = "F4F6F8"
 CODE_RULE = "C9D3D9"
 CODE_INDENT = 0.22  # inches
-CODE_FONT = "Noto Sans Mono CJK SC"
+CODE_FONT = "Consolas"
 
 TABLE_HEADER_FILL = "E9EFF3"
 TABLE_BORDER = "D9D9D9"
@@ -315,7 +315,7 @@ def markup_parts(text: str) -> list[tuple[str, bool]]:
         if not part:
             continue
         if part.startswith("**") and part.endswith("**") and len(part) > 4:
-            out.append((part[2:-2], True))
+            out.append((re.sub(r"`([^`]+)`", r"\1", part[2:-2]), True))
         elif part.startswith("*") and part.endswith("*") and len(part) > 2:
             # Single asterisks mark emphasis the handout renders as plain text.
             out.append((part[1:-1], False))
@@ -491,6 +491,7 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
             code_style = styles.add_style("Handout Code", 1)
         code_style.font.name = CODE_FONT
         code_style.font.size = Pt(CODE_SIZE)
+        code_style.font.italic = False
         code_style.font.color.rgb = RGBColor.from_string(TEXT_COLOR)
         _crpr = code_style.element.find(qn("w:rPr"))
         if _crpr is None:
@@ -501,6 +502,8 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
         for _attr in ("ascii", "hAnsi", "cs"):
             _crf.set(qn("w:" + _attr), CODE_FONT)
         _crf.set(qn("w:eastAsia"), body_font)
+        if _crpr.find(qn("w:noProof")) is None:
+            _crpr.append(OxmlElement("w:noProof"))
         _cpf = code_style.paragraph_format
         _cpf.space_before = Pt(0); _cpf.space_after = Pt(0)
         _cpf.line_spacing = Pt(CODE_LINE)
@@ -601,9 +604,18 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
                 _bdr.append(_left)
                 _cpr.append(_bdr)
                 _run = cp.add_run(line if line else " ")
-                _rfonts(_run, code_font)
+                _rrpr = _run._r.get_or_add_rPr()
+                _rrf = _rrpr.find(qn("w:rFonts"))
+                if _rrf is None:
+                    _rrf = OxmlElement("w:rFonts"); _rrpr.insert(0, _rrf)
+                for _attr in ("ascii", "hAnsi", "cs"):
+                    _rrf.set(qn("w:" + _attr), code_font)
+                _rrf.set(qn("w:eastAsia"), body_font)
                 _run.font.size = Pt(CODE_SIZE)
+                _run.font.italic = False
                 _run.font.color.rgb = RGBColor.from_string(TEXT_COLOR)
+                if _rrpr.find(qn("w:noProof")) is None:
+                    _rrpr.append(OxmlElement("w:noProof"))
         elif b.kind == "tabletitle":
             p = doc.add_paragraph()
             format_paragraph(p, TABLE_TITLE_BEFORE, TABLE_TITLE_AFTER, TABLE_TITLE_LINE,
