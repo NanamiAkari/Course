@@ -273,11 +273,19 @@ def attach_table_titles(blocks: list[Block]) -> None:
             previous.kind = "tabletitle"
 
 
+def _strip_emphasis(segment: str) -> str:
+    segment = re.sub(r"\*\*([^*]+)\*\*", r"\1", segment)
+    segment = re.sub(r"(?<![A-Za-z0-9])__([^_]+)__(?![A-Za-z0-9])", r"\1", segment)
+    segment = re.sub(r"(?<!\*)\*([^*\s][^*]*?)\*(?!\*)", r"\1", segment)
+    segment = re.sub(r"(?<![A-Za-z0-9])_([^_\s][^_]*?)_(?![A-Za-z0-9])", r"\1", segment)
+    return segment
+
+
 def inline_text(value: str) -> str:
     value = re.sub(r"!\[([^]]*)\]\(([^)]+)\)", r"\1", value)
     value = re.sub(r"\[([^]]+)\]\(([^)]+)\)", r"\1", value)
-    value = re.sub(r"`([^`]+)`", r"\1", value)
-    return re.sub(r"[*_]{1,3}", "", value)
+    parts = re.split(r"(`[^`]+`)", value)
+    return "".join(p[1:-1] if p.startswith("`") and p.endswith("`") else _strip_emphasis(p) for p in parts)
 
 
 def table_layout(headers: list[str], rows: list[list[str]]) -> tuple[list[float], bool]:
