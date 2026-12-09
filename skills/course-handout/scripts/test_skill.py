@@ -26,7 +26,7 @@ subtitle: 最小可验证样例
 
 ## 随堂练习
 
-- 写出一个判断条件。
+- 写出一个判断条件，并记住 **`sudo netplan try`** 命令。
 
 表1-1、两个指标的对比
 
@@ -129,9 +129,21 @@ def main() -> int:
                 or doc.styles["Normal"].font.size.pt != 11.5):
             raise AssertionError("sizes changed; expected H2=15, H3=13, Normal=11.5")
 
-        # Code block subscript must survive citation stripping.
+        # Code block subscript must survive citation stripping, use Consolas, and strip nested backticks in bold.
         if not any("sys.argv[1]" in p.text for p in doc.paragraphs):
             raise AssertionError("code block content was missing or stripped")
+        if any("`sudo netplan try`" in p.text for p in doc.paragraphs):
+            raise AssertionError("backticks nested inside bold leaked into DOCX")
+        if doc.styles["Handout Code"].font.name != "Consolas":
+            raise AssertionError(f"code font is {doc.styles['Handout Code'].font.name!r}, expected Consolas")
+
+        # Non-declarative question-style headings must be rejected by validate_handout.py.
+        bad_md = work / "bad_heading.md"
+        bad_md.write_text(LESSON.replace("## 随堂练习", "## 跨网段怎么办？\n\n## 随堂练习"), encoding="utf-8")
+        bad_res = subprocess.run([PYTHON, str(SCRIPTS / "validate_handout.py"), str(bad_md)],
+                                 capture_output=True, text=True)
+        if bad_res.returncode == 0 or "non-declarative heading" not in bad_res.stdout:
+            raise AssertionError(f"validate_handout.py missed bad heading: {bad_res.stdout}")
 
         # revision.py lock (including ~$ sidecar), backup, and diff smoke test.
         docx_path = out / "lesson.docx"

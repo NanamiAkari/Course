@@ -32,7 +32,35 @@ def validate_md(path: Path) -> list[str]:
         if not (path.parent / value).exists(): errors.append(f"missing local link or image: {value}")
     if len(re.findall(r"^#{1,6}\s+", text, flags=re.M)) < 3: errors.append("outline is too short for a lesson handout")
     errors += table_title_errors(lines)
+    errors += heading_style_errors(lines)
     errors += citation_errors(strip_code_blocks_and_spans(text))
+    return errors
+
+
+# Headings must be plain declarative noun phrases (no question/livestream phrasing).
+BAD_HEADING = re.compile(r"[？?]|怎么办|为什么|怎么查|读什么|先认得")
+
+
+def heading_style_errors(lines: list[str]) -> list[str]:
+    errors: list[str] = []
+    in_code = False
+    in_md_only = False
+    for index, line in enumerate(lines, 1):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_code = not in_code
+            continue
+        if stripped == "<!-- md-only -->":
+            in_md_only = True
+            continue
+        if stripped == "<!-- /md-only -->":
+            in_md_only = False
+            continue
+        if in_code or in_md_only:
+            continue
+        m = re.match(r"^#{2,3}\s+(.+)$", stripped)
+        if m and BAD_HEADING.search(m.group(1)):
+            errors.append(f"non-declarative heading at line {index}: {m.group(1)}")
     return errors
 
 
@@ -80,6 +108,9 @@ def validate_docx(path: Path) -> list[str]:
     if not any(p.style and p.style.name == "Title" for p in doc.paragraphs): errors.append("DOCX has no Title paragraph style")
     if not doc.tables and len(nonempty) < 3: errors.append("DOCX has too little content")
     cells = [c.text for t in doc.tables for r in t.rows for c in r.cells]
+    for p in doc.paragraphs:
+        if p.style and p.style.name in {"Heading 2", "Heading 3"} and BAD_HEADING.search(p.text):
+            errors.append(f"non-declarative heading in DOCX: {p.text.strip()}")
     errors += citation_errors("\n".join(nonempty + cells), rendered=True)
     return errors
 
