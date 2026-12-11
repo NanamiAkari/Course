@@ -32,7 +32,7 @@ subtitle: 最小可验证样例
 
 | 指标 | 含义 |
 | --- | --- |
-| A | 示例 |
+| A | 示例 `lsof \| grep deleted` |
 
 ```python
 print(sys.argv[1])
@@ -102,6 +102,8 @@ def main() -> int:
             raise AssertionError("the lesson title is duplicated as a heading")
         if not doc.tables or len(doc.tables[0].rows) < 2:
             raise AssertionError("the markdown table was not rendered")
+        if doc.tables[0].rows[1].cells[1].text.strip() != "示例 lsof | grep deleted":
+            raise AssertionError(f"escaped pipe in table cell broke: {doc.tables[0].rows[1].cells[1].text!r}")
         if not any(p.style.name == "Heading 2" and p.text.strip() == "学习目标" for p in doc.paragraphs):
             raise AssertionError("heading level 2 is missing")
 

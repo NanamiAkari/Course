@@ -174,8 +174,13 @@ def strip_citations_document(lines: list[str]) -> list[str]:
 
 
 def split_table_row(line: str) -> list[str]:
-    line = line.strip().strip("|")
-    return [cell.strip() for cell in line.split("|")]
+    text = line.strip()
+    if text.startswith("|"):
+        text = text[1:]
+    if text.endswith("|") and not text.endswith(r"\|"):
+        text = text[:-1]
+    parts = re.split(r"(?<!\\)\|", text)
+    return [cell.replace(r"\|", "|").strip() for cell in parts]
 
 
 def is_table_separator(line: str) -> bool:

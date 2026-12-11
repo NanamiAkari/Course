@@ -171,8 +171,13 @@ def strip_citations_document(lines: list[str]) -> list[str]:
 
 
 def split_table_row(line: str) -> list[str]:
-    line = line.strip().strip("|")
-    return [cell.strip() for cell in line.split("|")]
+    text = line.strip()
+    if text.startswith("|"):
+        text = text[1:]
+    if text.endswith("|") and not text.endswith(r"\|"):
+        text = text[:-1]
+    parts = re.split(r"(?<!\\)\|", text)
+    return [cell.replace(r"\|", "|").strip() for cell in parts]
 
 
 def is_table_separator(line: str) -> bool:
@@ -308,22 +313,28 @@ def bold_label_md(text: str) -> str:
     return _LABEL.sub(r"\1**\2**", text, count=1)
 
 
-def markup_parts(text: str) -> list[tuple[str, bool]]:
-    """Split text into (content, bold) parts, honouring ** and ` spans."""
-    out: list[tuple[str, bool]] = []
+def _markup_tokens(text: str) -> list[tuple[str, bool, bool]]:
+    """Split text into (content, bold, is_code) parts, honouring ** and ` spans."""
+    out: list[tuple[str, bool, bool]] = []
     for part in _EMPHASIS.split(bold_label_md(text)):
         if not part:
             continue
         if part.startswith("**") and part.endswith("**") and len(part) > 4:
-            out.append((re.sub(r"`([^`]+)`", r"\1", part[2:-2]), True))
+            inner = part[2:-2]
+            has_code = "`" in inner
+            out.append((re.sub(r"`([^`]+)`", r"\1", inner), True, has_code))
         elif part.startswith("*") and part.endswith("*") and len(part) > 2:
-            # Single asterisks mark emphasis the handout renders as plain text.
-            out.append((part[1:-1], False))
+            out.append((part[1:-1], False, False))
         elif part.startswith("`") and part.endswith("`") and len(part) > 2:
-            out.append((part[1:-1], False))
+            out.append((part[1:-1], False, True))
         else:
-            out.append((part, False))
+            out.append((part, False, False))
     return out
+
+
+def markup_parts(text: str) -> list[tuple[str, bool]]:
+    """Split text into (content, bold) parts, honouring ** and ` spans."""
+    return [(c, b) for c, b, _ in _markup_tokens(text)]
 
 
 def pdf_markup(text: str) -> str:
@@ -374,10 +385,27 @@ def style_run(run: Any, font: str, size: float, bold: bool | None = None, color:
                       ("w:w", "w:kern", "w:position", "w:sz", "w:szCs", "w:highlight", "w:u"))
 
 
+def _noproof(run: Any) -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    rpr = run._r.get_or_add_rPr()
+    if rpr.find(qn("w:noProof")) is None:
+        _insert_child(
+            rpr,
+            OxmlElement("w:noProof"),
+            ("w:snapToGrid", "w:vanish", "w:webHidden", "w:color", "w:spacing",
+             "w:w", "w:kern", "w:position", "w:sz", "w:szCs", "w:highlight", "w:u",
+             "w:effect", "w:bdr", "w:shd", "w:lang"),
+        )
+
+
 def add_text_runs(paragraph: Any, text: str, font: str, size: float, color: str = TEXT_COLOR,
                   bold_all: bool = False) -> None:
-    for content, bold in markup_parts(text):
-        style_run(paragraph.add_run(content), font, size, True if (bold or bold_all) else None, color)
+    for content, bold, is_code in _markup_tokens(text):
+        r = paragraph.add_run(content)
+        style_run(r, font, size, True if (bold or bold_all) else None, color)
+        if is_code:
+            _noproof(r)
 
 
 def format_paragraph(paragraph: Any, before: float = 0.0, after: float = BODY_AFTER,
@@ -614,8 +642,7 @@ def build_docx(source: Path, out: Path, meta: dict[str, str], blocks: list[Block
                 _run.font.size = Pt(CODE_SIZE)
                 _run.font.italic = False
                 _run.font.color.rgb = RGBColor.from_string(TEXT_COLOR)
-                if _rrpr.find(qn("w:noProof")) is None:
-                    _rrpr.append(OxmlElement("w:noProof"))
+                _noproof(_run)
         elif b.kind == "tabletitle":
             p = doc.add_paragraph()
             format_paragraph(p, TABLE_TITLE_BEFORE, TABLE_TITLE_AFTER, TABLE_TITLE_LINE,
